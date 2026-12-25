@@ -1,0 +1,1301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; form-action 'none'; base-uri 'none';">
+<title>Pebble Dexcom Plugin Settings</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #1c1c1e;
+  --card: #2c2c2e;
+  --card-border: #3a3a3c;
+  --input-bg: #1f1f22;
+  --text: #f5f5f7;
+  --muted: #b0b0b5;
+  --accent: #c43300;
+  --accent-pressed: #a62b00;
+  --ok: #30d158;
+  --ok-bg: rgba(48, 209, 88, 0.12);
+  --ok-border: rgba(48, 209, 88, 0.4);
+  --warn: #ff9f0a;
+  --warn-bg: rgba(255, 159, 10, 0.14);
+  --warn-border: rgba(255, 159, 10, 0.45);
+  --err: #ff6961;
+  --err-bg: rgba(255, 69, 58, 0.13);
+  --err-border: rgba(255, 69, 58, 0.45);
+}
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.page {
+  max-width: 540px;
+  margin: 0 auto;
+  padding: 16px 14px calc(28px + env(safe-area-inset-bottom, 0px));
+}
+.header {
+  margin: 2px 2px 12px;
+}
+.title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.status-banner {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #252528;
+  border: 1px solid var(--card-border);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex-shrink: 0;
+}
+.status-banner.warn {
+  color: var(--warn);
+  border-color: var(--warn-border);
+  background: #2f261b;
+}
+.status-banner.warn .status-dot { background: var(--warn); }
+.alert-banner {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: #ffd591;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.alert-banner strong {
+  display: block;
+  margin-bottom: 3px;
+  color: #ffe7bf;
+  font-size: 14px;
+}
+.card {
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  padding: 15px;
+  margin-bottom: 14px;
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.card h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+.hint {
+  margin: 0 0 12px;
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.storage-note {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.connected-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  background: var(--ok-bg);
+  border: 1px solid var(--ok-border);
+}
+.connected-summary.warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+}
+.connected-summary.err {
+  background: var(--err-bg);
+  border-color: var(--err-border);
+}
+.connected-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.connected-user {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+  word-break: break-word;
+}
+.region-pill {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+.connected-sub {
+  font-size: 14px;
+  color: var(--ok);
+  font-weight: 500;
+}
+.connected-sub.warn { color: var(--warn); }
+.connected-sub.err { color: var(--err); }
+.connected-sub.waiting { color: var(--muted); }
+.field {
+  margin-bottom: 12px;
+}
+.field:last-of-type {
+  margin-bottom: 0;
+}
+.field label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.password-wrap {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.password-wrap input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.toggle-pw {
+  flex: 0 0 auto;
+  min-width: 66px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid #48484a;
+  background: #3a3a3c;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+.toggle-pw:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+input[type="text"],
+input[type="password"],
+select {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #48484a;
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 16px;
+  font-family: inherit;
+  appearance: none;
+  -webkit-appearance: none;
+}
+select {
+  padding-right: 32px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, #b0b0b5 50%),
+    linear-gradient(135deg, #b0b0b5 50%, transparent 50%);
+  background-position: calc(100% - 17px) calc(50% + 1px), calc(100% - 12px) calc(50% + 1px);
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+input:focus,
+select:focus,
+.toggle-pw:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+input:disabled,
+select:disabled {
+  opacity: 0.6;
+}
+.btn-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 12px;
+}
+.btn-row.single {
+  grid-template-columns: 1fr;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: none;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 700;
+  font-family: inherit;
+  text-decoration: none;
+  text-align: center;
+  cursor: pointer;
+}
+.btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.btn-primary {
+  background: var(--accent);
+  color: #ffffff;
+}
+.btn-primary:active:not(:disabled) {
+  background: var(--accent-pressed);
+}
+.btn-secondary {
+  background: #3a3a3c;
+  color: var(--text);
+  border: 1px solid #48484a;
+  font-weight: 600;
+  font-size: 14px;
+}
+.btn-secondary:active:not(:disabled) {
+  background: #48484a;
+}
+.btn-ghost {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid #525255;
+  font-weight: 600;
+  font-size: 14px;
+}
+.btn-danger {
+  background: transparent;
+  color: var(--err);
+  border: 1px solid var(--err-border);
+  font-weight: 600;
+  font-size: 14px;
+}
+.btn-danger.confirming {
+  color: #ffffff;
+  border-color: #c9302c;
+  background: #c9302c;
+}
+.inline-msg {
+  margin-top: 10px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.inline-msg.ok { color: var(--ok); }
+.inline-msg.warn { color: var(--warn); }
+.inline-msg.err { color: var(--err); font-weight: 600; }
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid #48484a;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+}
+.badge.ok {
+  color: var(--ok);
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+}
+.badge.warn {
+  color: var(--warn);
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+}
+.badge.err {
+  color: var(--err);
+  background: var(--err-bg);
+  border-color: var(--err-border);
+}
+.reading-hero {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--input-bg);
+  border: 1px solid var(--card-border);
+  margin-bottom: 12px;
+}
+.reading-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.reading-value {
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: var(--text);
+}
+.reading-arrow {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.reading-meta {
+  text-align: right;
+  font-size: 13px;
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.reading-delta {
+  font-weight: 600;
+  color: var(--text);
+}
+.stat-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.stat-grid.single {
+  grid-template-columns: 1fr;
+}
+.stat-box {
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: var(--input-bg);
+  border: 1px solid var(--card-border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.stat-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.stat-value {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  word-break: break-word;
+}
+.stat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.bar-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: #3a3a3c;
+  overflow: hidden;
+  margin-top: 2px;
+}
+.bar-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--ok);
+  transition: width 180ms ease;
+}
+.status-line {
+  margin: 0 0 10px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.api-detail {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.lockout-box {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--err-bg);
+  border: 1px solid var(--err-border);
+  color: #ffb4af;
+  font-size: 14px;
+  font-weight: 500;
+}
+[hidden] {
+  display: none !important;
+}
+@media (max-width: 400px) {
+  .stat-grid,
+  .btn-row {
+    grid-template-columns: 1fr;
+  }
+  .reading-hero {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .reading-meta {
+    text-align: left;
+  }
+}
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="header">
+    <h1 class="title">Pebble Dexcom Plugin</h1>
+  </header>
+
+  <div id="status-pill" class="status-banner" role="status" aria-live="polite" hidden>
+    <span class="status-dot" aria-hidden="true"></span>
+    <span id="status-pill-text">Loading settings…</span>
+  </div>
+
+  <section id="blocked-banner" class="alert-banner" role="alert" hidden></section>
+
+  <section class="card" aria-labelledby="sec-account">
+    <div class="card-head">
+      <h2 id="sec-account">Dexcom Account</h2>
+      <span id="account-state-badge" class="badge">Not connected</span>
+    </div>
+
+    <div id="account-connected-view" hidden>
+      <div id="connected-summary" class="connected-summary">
+        <div class="connected-top">
+          <div id="account-username-masked" class="connected-user">Connected</div>
+          <span id="account-region-pill" class="region-pill">US</span>
+        </div>
+        <div id="account-connected-sub" class="connected-sub waiting">Waiting for first reading</div>
+      </div>
+      <div class="btn-row">
+        <button id="edit-login-btn" type="button" class="btn btn-secondary">Edit Login</button>
+        <button id="disconnect-btn" type="button" class="btn btn-danger">Disconnect</button>
+      </div>
+    </div>
+
+    <form id="account-form-view" novalidate>
+      <p class="hint">Use your Dexcom login (not Follow). Turn on Share in the Dexcom app with at least 1 follower.</p>
+      <div id="lockout-box" class="lockout-box" role="status" aria-live="polite" hidden></div>
+
+      <div class="field">
+        <label for="dexcom-region">Account Region</label>
+        <select id="dexcom-region" name="region">
+          <option value="us" selected>United States</option>
+          <option value="ous">Outside the US</option>
+          <option value="jp">Japan</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="dexcom-username">Username, Email, or Phone</label>
+        <input id="dexcom-username" name="username" type="text" maxlength="256" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="e.g., name@email.com">
+      </div>
+
+      <div class="field">
+        <label for="dexcom-password">Password</label>
+        <div class="password-wrap">
+          <input id="dexcom-password" name="password" type="password" maxlength="256" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Enter password">
+          <button id="toggle-password-btn" type="button" class="toggle-pw" aria-label="Show password">Show</button>
+        </div>
+      </div>
+
+      <div id="account-btn-row" class="btn-row single">
+        <button id="connect-btn" type="submit" class="btn btn-primary">Connect</button>
+        <button id="cancel-edit-btn" type="button" class="btn btn-ghost" hidden>Cancel</button>
+      </div>
+    </form>
+
+    <div id="account-msg" class="inline-msg" role="status" aria-live="polite" hidden></div>
+    <p class="storage-note">Saved in Pebble secure storage.</p>
+  </section>
+
+  <section class="card" aria-labelledby="sec-status">
+    <div class="card-head">
+      <h2 id="sec-status">Status</h2>
+      <span id="diag-status-badge" class="badge">Not connected</span>
+    </div>
+    <p id="diag-status-long" class="status-line">Sign in above to sync readings.</p>
+
+    <div id="reading-hero" class="reading-hero" hidden>
+      <div class="reading-main">
+        <span id="diag-value" class="reading-value">—</span>
+        <span id="diag-arrow" class="reading-arrow" aria-label="Trend arrow"></span>
+      </div>
+      <div class="reading-meta">
+        <span id="diag-delta" class="reading-delta">Change —</span>
+        <span id="diag-age">No reading yet</span>
+      </div>
+    </div>
+
+    <div id="stat-grid" class="stat-grid single">
+      <div id="history-stat-box" class="stat-box" hidden>
+        <span class="stat-label">Recent History</span>
+        <span id="diag-history" class="stat-value">0 of 72 (last 6h)</span>
+        <div class="bar-track" aria-hidden="true">
+          <div id="diag-history-bar" class="bar-fill"></div>
+        </div>
+      </div>
+
+      <div class="stat-box">
+        <span class="stat-label">Dexcom API</span>
+        <div class="stat-row">
+          <span id="diag-api-version" class="stat-value">v2.0</span>
+          <span id="diag-api-badge" class="badge">Unchecked</span>
+        </div>
+      </div>
+    </div>
+
+    <p id="diag-api-detail" class="api-detail" hidden></p>
+
+    <div class="btn-row">
+      <button id="refresh-btn" type="button" class="btn btn-secondary">Refresh Now</button>
+      <button id="check-api-btn" type="button" class="btn btn-ghost">Test API Contract</button>
+    </div>
+
+    <div id="diag-msg" class="inline-msg" role="status" aria-live="polite" hidden></div>
+  </section>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  const DEFAULT_HISTORY_MAX = 72;
+  const DEFAULT_API_VERSION = 'v2.0';
+  const DISCONNECT_CONFIRM_MS = 5000;
+
+  const REGION_LABELS = {
+    us: 'US',
+    ous: 'Outside US',
+    jp: 'Japan'
+  };
+
+  const STATUS_LABELS = {
+    ok: 'OK',
+    ok_stale: 'Stale',
+    setup: 'Not connected',
+    auth_error: 'Auth error',
+    network_error: 'Offline',
+    no_data: 'No data',
+    api_incompatible: 'API drift',
+    permission_denied: 'Blocked'
+  };
+
+  function $(id) {
+    return document.getElementById(id);
+  }
+
+  let state = {
+    configured: false,
+    region: 'us',
+    usernameMasked: '',
+    status: 'setup',
+    statusCode: 'setup',
+    statusTone: 'neutral',
+    statusLong: '',
+    value: null,
+    valueText: '',
+    trendArrow: '',
+    deltaText: '',
+    readingTs: null,
+    historyCount: 0,
+    historyMax: DEFAULT_HISTORY_MAX,
+    apiVersion: DEFAULT_API_VERSION,
+    apiCompatible: null,
+    apiStatusLong: '',
+    vaultAuthLocked: false,
+    loginCooldownSec: 0,
+    authLocked: false,
+    lockoutRemainingSec: 0
+  };
+
+  let editing = false;
+  let busy = false;
+  let disconnectTimer = null;
+  let disconnectArmed = false;
+  let lockoutTimer = null;
+  let lockoutDeadlineMs = 0;
+  let ageTimer = null;
+  let lastProbeOverride = null;
+
+  function setInlineMessage(el, text, tone) {
+    if (!text) {
+      el.textContent = '';
+      el.className = 'inline-msg';
+      el.hidden = true;
+      return;
+    }
+    el.textContent = text;
+    el.className = 'inline-msg' + (tone ? ' ' + tone : '');
+    el.hidden = false;
+  }
+
+  function setBanner(text, tone) {
+    const banner = $('status-pill');
+    const label = $('status-pill-text');
+    if (!text) {
+      label.textContent = '';
+      banner.className = 'status-banner';
+      banner.hidden = true;
+      return;
+    }
+    label.textContent = text;
+    banner.className = 'status-banner' + (tone ? ' ' + tone : '');
+    banner.hidden = false;
+  }
+
+  function setBadge(el, text, tone) {
+    el.textContent = text;
+    el.className = 'badge' + (tone ? ' ' + tone : '');
+  }
+
+  function regionLabel(code) {
+    const key = typeof code === 'string' ? code.toLowerCase() : 'us';
+    return REGION_LABELS[key] || 'US';
+  }
+
+  function normalizeTimestampMs(ts) {
+    if (ts === null || ts === undefined || ts === '') return null;
+    if (typeof ts === 'number' && isFinite(ts) && ts > 0) {
+      return ts > 1e12 ? ts : ts * 1000;
+    }
+    if (typeof ts === 'string') {
+      const parsed = Date.parse(ts);
+      if (!isNaN(parsed) && parsed > 0) return parsed;
+    }
+    return null;
+  }
+
+  function formatRelativeAge(ts) {
+    const ms = normalizeTimestampMs(ts);
+    if (ms === null) return 'No reading yet';
+    const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+    if (diffSec < 15) return 'Just now';
+    if (diffSec < 60) return diffSec + 's ago';
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return diffMin + 'm ago';
+    const diffHr = Math.floor(diffMin / 60);
+    const remMin = diffMin % 60;
+    if (diffHr < 24) return remMin > 0 ? (diffHr + 'h ' + remMin + 'm ago') : (diffHr + 'h ago');
+    const diffDay = Math.floor(diffHr / 24);
+    return diffDay + 'd ago';
+  }
+
+  function formatCountdown(sec) {
+    const s = Math.max(0, Math.ceil(sec));
+    const mins = Math.floor(s / 60);
+    const rem = s % 60;
+    if (mins > 0) {
+      return mins + ':' + (rem < 10 ? '0' : '') + rem;
+    }
+    return rem + 's';
+  }
+
+  function deriveStatusView(s, cooldownSec) {
+    if (cooldownSec > 0) {
+      return {
+        label: 'Locked',
+        tone: 'err',
+        accountLabel: 'Attention',
+        accountTone: 'err'
+      };
+    }
+    if (!s || !s.configured) {
+      return {
+        label: 'Not connected',
+        tone: 'neutral',
+        accountLabel: 'Not connected',
+        accountTone: ''
+      };
+    }
+    const code = (typeof s.statusCode === 'string' && s.statusCode)
+      ? s.statusCode
+      : (s.vaultAuthLocked ? 'auth_error' : 'network_error');
+    const tone = (s.statusTone === 'ok' || s.statusTone === 'warn' || s.statusTone === 'err' || s.statusTone === 'neutral')
+      ? s.statusTone
+      : (code === 'ok' ? 'ok' : ((code === 'auth_error' || code === 'api_incompatible' || code === 'permission_denied') ? 'err' : 'warn'));
+    return {
+      label: STATUS_LABELS[code] || 'Unknown',
+      tone: tone,
+      accountLabel: tone === 'err' ? 'Attention' : 'Connected',
+      accountTone: tone === 'err' ? 'err' : (tone === 'warn' ? 'warn' : 'ok')
+    };
+  }
+
+  function getLockoutRemainingSec() {
+    if (lockoutDeadlineMs <= 0) return 0;
+    return Math.max(0, Math.ceil((lockoutDeadlineMs - Date.now()) / 1000));
+  }
+
+  function showBlocked(blocked) {
+    const banner = $('blocked-banner');
+    if (!blocked || !blocked.host) {
+      banner.replaceChildren();
+      banner.hidden = true;
+      return;
+    }
+    const title = document.createElement('strong');
+    title.textContent = 'Permission needed for ' + blocked.host + '.';
+    const detail = document.createElement('span');
+    detail.textContent =
+      'Enable "Connect to ' + blocked.host + '" in Pebble Dexcom Plugin permissions.' +
+      (blocked.sure ? '' : ' If already enabled, check your internet connection.');
+    banner.replaceChildren(title, detail);
+    banner.hidden = false;
+  }
+
+  function resetDisconnectArmed() {
+    if (disconnectTimer) {
+      clearTimeout(disconnectTimer);
+      disconnectTimer = null;
+    }
+    disconnectArmed = false;
+    const btn = $('disconnect-btn');
+    btn.textContent = 'Disconnect';
+    btn.classList.remove('confirming');
+  }
+
+  function syncLockoutBox() {
+    const box = $('lockout-box');
+    const remaining = getLockoutRemainingSec();
+    if (remaining > 0) {
+      box.textContent = 'Too many failed attempts. Wait ' + formatCountdown(remaining) + ' before trying again.';
+      box.hidden = false;
+    } else {
+      box.textContent = '';
+      box.hidden = true;
+    }
+    updateDisabledState();
+  }
+
+  function clearLockoutTimerHandle() {
+    if (lockoutTimer) {
+      clearInterval(lockoutTimer);
+      lockoutTimer = null;
+    }
+  }
+
+  function tickLockout() {
+    const remaining = getLockoutRemainingSec();
+    if (remaining <= 0) {
+      lockoutDeadlineMs = 0;
+      state.loginCooldownSec = 0;
+      state.lockoutRemainingSec = 0;
+      state.authLocked = Boolean(state.vaultAuthLocked);
+      clearLockoutTimerHandle();
+    } else {
+      state.loginCooldownSec = remaining;
+      state.lockoutRemainingSec = remaining;
+    }
+    syncLockoutBox();
+    renderStatusSummary();
+  }
+
+  function armLockoutTimer() {
+    clearLockoutTimerHandle();
+    if (document.visibilityState === 'hidden') return;
+    if (getLockoutRemainingSec() <= 0) return;
+    lockoutTimer = setInterval(tickLockout, 1000);
+  }
+
+  function setLockoutTimer(sec) {
+    clearLockoutTimerHandle();
+    const cleanSec = typeof sec === 'number' && isFinite(sec) && sec > 0 ? Math.ceil(sec) : 0;
+    lockoutDeadlineMs = cleanSec > 0 ? (Date.now() + cleanSec * 1000) : 0;
+    syncLockoutBox();
+    armLockoutTimer();
+  }
+
+  function clearAgeTimerHandle() {
+    if (ageTimer) {
+      clearInterval(ageTimer);
+      ageTimer = null;
+    }
+  }
+
+  function ensureAgeTimer() {
+    const hasTs = normalizeTimestampMs(state.readingTs) !== null;
+    if (!hasTs || document.visibilityState === 'hidden') {
+      clearAgeTimerHandle();
+      return;
+    }
+    if (ageTimer) return;
+    ageTimer = setInterval(function () {
+      $('diag-age').textContent = formatRelativeAge(state.readingTs);
+    }, 30000);
+  }
+
+  function stopBackgroundTimers() {
+    clearLockoutTimerHandle();
+    clearAgeTimerHandle();
+  }
+
+  function resumeForegroundTimers() {
+    $('diag-age').textContent = formatRelativeAge(state.readingTs);
+    if (lockoutDeadlineMs > 0) {
+      tickLockout();
+      armLockoutTimer();
+    }
+    ensureAgeTimer();
+  }
+
+  function updateDisabledState() {
+    const locked = getLockoutRemainingSec() > 0;
+    $('connect-btn').disabled = busy || locked;
+    $('cancel-edit-btn').disabled = busy;
+    $('edit-login-btn').disabled = busy;
+    $('disconnect-btn').disabled = busy;
+    $('dexcom-region').disabled = busy;
+    $('dexcom-username').disabled = busy;
+    $('dexcom-password').disabled = busy;
+    $('toggle-password-btn').disabled = busy;
+    $('refresh-btn').disabled = busy || !state.configured;
+    $('check-api-btn').disabled = busy;
+  }
+
+  function renderAccountHeader(view) {
+    const toneClass = view.tone === 'neutral' ? '' : view.tone;
+    setBadge(
+      $('account-state-badge'),
+      view.accountLabel,
+      view.accountTone
+    );
+    const summaryBox = $('connected-summary');
+    summaryBox.className = 'connected-summary' + (toneClass ? ' ' + toneClass : '');
+    const sub = $('account-connected-sub');
+    sub.className = 'connected-sub ' + (toneClass || 'waiting');
+  }
+
+  function renderStatusSummary() {
+    const view = deriveStatusView(state, getLockoutRemainingSec());
+    const pillTone = view.tone === 'neutral' ? '' : view.tone;
+    setBadge($('diag-status-badge'), view.label, pillTone);
+    renderAccountHeader(view);
+  }
+
+  function render(nextState) {
+    if (nextState && typeof nextState === 'object') {
+      state = Object.assign({}, state, nextState);
+      const cooldown = typeof state.loginCooldownSec === 'number'
+        ? state.loginCooldownSec
+        : (typeof state.lockoutRemainingSec === 'number' ? state.lockoutRemainingSec : 0);
+      setLockoutTimer(cooldown);
+    }
+
+    if (!state.configured) {
+      editing = false;
+      resetDisconnectArmed();
+      $('dexcom-username').placeholder = 'e.g., name@email.com';
+    }
+
+    const showConnected = Boolean(state.configured && !editing);
+    $('account-connected-view').hidden = !showConnected;
+    $('account-form-view').hidden = showConnected;
+    $('cancel-edit-btn').hidden = !(state.configured && editing);
+    $('account-btn-row').className = (state.configured && editing) ? 'btn-row' : 'btn-row single';
+
+    const view = deriveStatusView(state, getLockoutRemainingSec());
+    renderAccountHeader(view);
+
+    if (showConnected) {
+      $('account-username-masked').textContent = state.usernameMasked || 'Dexcom account';
+      $('account-region-pill').textContent = regionLabel(state.region);
+      $('account-connected-sub').textContent = state.statusLong || (state.readingTs ? 'Updated ' + formatRelativeAge(state.readingTs) : 'Waiting for first reading');
+    } else if (!editing) {
+      const regionSel = $('dexcom-region');
+      if (state.region && REGION_LABELS[String(state.region).toLowerCase()]) {
+        regionSel.value = String(state.region).toLowerCase();
+      } else {
+        regionSel.value = 'us';
+      }
+    }
+
+    renderStatusSummary();
+
+    $('reading-hero').hidden = !state.configured;
+    $('history-stat-box').hidden = !state.configured;
+    $('stat-grid').className = state.configured ? 'stat-grid' : 'stat-grid single';
+
+    $('diag-status-long').textContent = state.configured
+      ? (state.statusLong || 'Connected (' + regionLabel(state.region) + ').')
+      : 'Sign in above to sync readings.';
+
+    const hasValue = Boolean(state.valueText) || (state.value !== null && state.value !== undefined && state.value !== '');
+    if (state.valueText) {
+      $('diag-value').textContent = String(state.valueText);
+    } else if (hasValue) {
+      $('diag-value').textContent = String(state.value) + ' mg/dL';
+    } else {
+      $('diag-value').textContent = '—';
+    }
+
+    $('diag-arrow').textContent = state.trendArrow ? String(state.trendArrow) : '';
+    $('diag-delta').textContent = state.deltaText ? ('Change ' + state.deltaText) : 'Change —';
+    $('diag-age').textContent = formatRelativeAge(state.readingTs);
+    ensureAgeTimer();
+
+    const maxBins = typeof state.historyMax === 'number' && state.historyMax > 0 ? state.historyMax : DEFAULT_HISTORY_MAX;
+    const countBins = typeof state.historyCount === 'number' && state.historyCount >= 0 ? state.historyCount : 0;
+    const pct = Math.max(0, Math.min(100, Math.round((countBins / maxBins) * 100)));
+    $('diag-history').textContent = countBins + ' of ' + maxBins + ' (last 6h)';
+    $('diag-history-bar').style.width = pct + '%';
+
+    const displayApiCompatible = lastProbeOverride !== null
+      ? lastProbeOverride.compatible
+      : state.apiCompatible;
+    $('diag-api-version').textContent = (lastProbeOverride && lastProbeOverride.version) || state.apiVersion || DEFAULT_API_VERSION;
+    if (displayApiCompatible === true) {
+      setBadge($('diag-api-badge'), 'OK', 'ok');
+    } else if (displayApiCompatible === false) {
+      setBadge($('diag-api-badge'), 'Drift', 'err');
+    } else {
+      setBadge($('diag-api-badge'), 'Unchecked', '');
+    }
+
+    const apiDetail = $('diag-api-detail');
+    if (lastProbeOverride) {
+      const regionName = regionLabel(lastProbeOverride.region);
+      apiDetail.textContent = lastProbeOverride.compatible
+        ? ('Dexcom Share ' + (lastProbeOverride.version || DEFAULT_API_VERSION) + ' (' + regionName + ', compatible)')
+        : ('Dexcom Share ' + (lastProbeOverride.version || DEFAULT_API_VERSION) + ' (' + regionName + ', API drift)');
+      apiDetail.hidden = false;
+    } else if (state.apiStatusLong) {
+      apiDetail.textContent = String(state.apiStatusLong);
+      apiDetail.hidden = false;
+    } else {
+      apiDetail.textContent = '';
+      apiDetail.hidden = true;
+    }
+
+    updateDisabledState();
+  }
+
+  function applyReply(reply) {
+    if (!reply || typeof reply !== 'object') return;
+    if (Object.prototype.hasOwnProperty.call(reply, 'blocked')) {
+      showBlocked(reply.blocked);
+    }
+    if (reply.state && typeof reply.state === 'object') {
+      render(reply.state);
+    }
+  }
+
+  function sendPluginMessage(message) {
+    if (typeof Pebble === 'undefined' || typeof Pebble.sendMessage !== 'function') {
+      return Promise.reject(new Error('Open this page from the Pebble app.'));
+    }
+    return Promise.resolve(Pebble.sendMessage('plugin', message));
+  }
+
+  function runAction(fn, msgEl) {
+    if (busy) return Promise.resolve();
+    busy = true;
+    updateDisabledState();
+    return Promise.resolve()
+      .then(fn)
+      .catch(function (err) {
+        const text = (err && err.message) ? err.message : 'Request failed. Try again.';
+        if (msgEl) setInlineMessage(msgEl, text, 'err');
+      })
+      .finally(function () {
+        busy = false;
+        updateDisabledState();
+      });
+  }
+
+  function resetPasswordVisibility() {
+    $('dexcom-password').type = 'password';
+    const btn = $('toggle-password-btn');
+    btn.textContent = 'Show';
+    btn.setAttribute('aria-label', 'Show password');
+  }
+
+  function handleTogglePassword() {
+    const pw = $('dexcom-password');
+    const btn = $('toggle-password-btn');
+    const showing = pw.type === 'text';
+    pw.type = showing ? 'password' : 'text';
+    btn.textContent = showing ? 'Show' : 'Hide';
+    btn.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+  }
+
+  function handleConnectSubmit(event) {
+    event.preventDefault();
+    resetDisconnectArmed();
+    const region = ($('dexcom-region').value || 'us').toLowerCase();
+    const username = $('dexcom-username').value.trim();
+    const password = $('dexcom-password').value;
+
+    if (!username) {
+      setInlineMessage($('account-msg'), 'Enter your Dexcom username, email, or phone.', 'err');
+      $('dexcom-username').focus();
+      return;
+    }
+    if (!password) {
+      setInlineMessage($('account-msg'), 'Enter your password.', 'err');
+      $('dexcom-password').focus();
+      return;
+    }
+
+    setInlineMessage($('account-msg'), 'Signing in…', '');
+    runAction(function () {
+      return sendPluginMessage({
+        type: 'connect',
+        region: region,
+        username: username,
+        password: password
+      }).then(function (reply) {
+        if (reply && reply.probe && typeof reply.probe.compatible === 'boolean') {
+          lastProbeOverride = reply.probe;
+        } else {
+          lastProbeOverride = null;
+        }
+        applyReply(reply);
+        if (reply && reply.ok === false) {
+          setInlineMessage($('account-msg'), reply.error || 'Could not sign in.', 'err');
+          return;
+        }
+        if (reply && reply.error) {
+          setInlineMessage($('account-msg'), reply.error, 'err');
+          return;
+        }
+        editing = false;
+        $('dexcom-username').value = '';
+        render();
+        setInlineMessage($('account-msg'), (reply && reply.message) || 'Connected.', 'ok');
+      });
+    }, $('account-msg')).finally(function () {
+      $('dexcom-password').value = '';
+      resetPasswordVisibility();
+    });
+  }
+
+  function handleEditLogin() {
+    resetDisconnectArmed();
+    resetPasswordVisibility();
+    lastProbeOverride = null;
+    editing = true;
+    const regionSel = $('dexcom-region');
+    regionSel.value = REGION_LABELS[String(state.region || 'us').toLowerCase()] ? String(state.region).toLowerCase() : 'us';
+    $('dexcom-username').value = '';
+    $('dexcom-username').placeholder = state.usernameMasked ? ('Current: ' + state.usernameMasked) : 'Username, email, or phone';
+    $('dexcom-password').value = '';
+    setInlineMessage($('account-msg'), '', '');
+    render();
+    $('dexcom-username').focus();
+  }
+
+  function handleCancelEdit() {
+    resetDisconnectArmed();
+    resetPasswordVisibility();
+    editing = false;
+    lastProbeOverride = null;
+    $('dexcom-username').placeholder = 'e.g., name@email.com';
+    $('dexcom-password').value = '';
+    setInlineMessage($('account-msg'), '', '');
+    render();
+  }
+
+  function handleRegionChange() {
+    if (state.configured && !editing) return;
+    lastProbeOverride = null;
+    const region = ($('dexcom-region').value || 'us').toLowerCase();
+    render();
+    if (typeof Pebble !== 'undefined' && typeof Pebble.sendMessage === 'function') {
+      sendPluginMessage({ type: 'reach', region: region })
+        .then(function (reply) {
+          if (reply && Object.prototype.hasOwnProperty.call(reply, 'blocked')) {
+            showBlocked(reply.blocked);
+          }
+        })
+        .catch(function () {});
+    }
+  }
+
+  function handleDisconnectClick() {
+    const btn = $('disconnect-btn');
+    if (!disconnectArmed) {
+      disconnectArmed = true;
+      btn.textContent = 'Confirm Disconnect';
+      btn.classList.add('confirming');
+      setInlineMessage($('account-msg'), 'Tap again within 5 seconds to disconnect.', 'warn');
+      disconnectTimer = setTimeout(function () {
+        resetDisconnectArmed();
+        setInlineMessage($('account-msg'), '', '');
+      }, DISCONNECT_CONFIRM_MS);
+      return;
+    }
+
+    resetDisconnectArmed();
+    setInlineMessage($('account-msg'), 'Disconnecting…', '');
+    runAction(function () {
+      return sendPluginMessage({ type: 'disconnect' }).then(function (reply) {
+        lastProbeOverride = null;
+        applyReply(reply);
+        if (reply && reply.ok === false) {
+          setInlineMessage($('account-msg'), reply.error || 'Could not disconnect.', 'err');
+          return;
+        }
+        if (reply && reply.error) {
+          setInlineMessage($('account-msg'), reply.error, 'err');
+          return;
+        }
+        editing = false;
+        $('dexcom-username').value = '';
+        $('dexcom-username').placeholder = 'e.g., name@email.com';
+        $('dexcom-password').value = '';
+        resetPasswordVisibility();
+        render();
+        setInlineMessage($('account-msg'), (reply && reply.message) || 'Disconnected.', 'ok');
+      });
+    }, $('account-msg'));
+  }
+
+  function handleRefreshClick() {
+    setInlineMessage($('diag-msg'), 'Refreshing…', '');
+    runAction(function () {
+      return sendPluginMessage({ type: 'refresh' }).then(function (reply) {
+        lastProbeOverride = null;
+        applyReply(reply);
+        if (reply && reply.ok === false) {
+          setInlineMessage($('diag-msg'), reply.error || 'Refresh failed.', 'err');
+          return;
+        }
+        if (reply && reply.error) {
+          setInlineMessage($('diag-msg'), reply.error, 'err');
+          return;
+        }
+        setInlineMessage($('diag-msg'), (reply && reply.message) || 'Updated.', 'ok');
+      });
+    }, $('diag-msg'));
+  }
+
+  function handleCheckApiClick() {
+    setInlineMessage($('diag-msg'), 'Testing API contract…', '');
+    const payload = { type: 'check_api_health' };
+    if (!state.configured || editing) {
+      payload.region = ($('dexcom-region').value || 'us').toLowerCase();
+    }
+    runAction(function () {
+      return sendPluginMessage(payload).then(function (reply) {
+        const probe = reply && reply.probe;
+        if (probe && typeof probe.compatible === 'boolean') {
+          lastProbeOverride = probe;
+        } else {
+          lastProbeOverride = null;
+        }
+        applyReply(reply);
+        if (reply && reply.ok === false) {
+          setInlineMessage($('diag-msg'), reply.error || 'API contract check failed.', 'err');
+          return;
+        }
+        if (reply && reply.error) {
+          setInlineMessage($('diag-msg'), reply.error, 'err');
+          return;
+        }
+        const effectiveCompatible = (probe && typeof probe.compatible === 'boolean')
+          ? probe.compatible
+          : state.apiCompatible;
+        const tone = effectiveCompatible === false ? 'warn' : 'ok';
+        const fallback = effectiveCompatible === false
+          ? 'API contract drift detected.'
+          : 'API contract OK (' + (state.apiVersion || DEFAULT_API_VERSION) + ').';
+        setInlineMessage($('diag-msg'), (reply && reply.message) || fallback, tone);
+      });
+    }, $('diag-msg'));
+  }
+
+  function loadInitialState() {
+    setBanner('Loading settings…', '');
+    runAction(function () {
+      return sendPluginMessage({ type: 'status' }).then(function (reply) {
+        lastProbeOverride = null;
+        applyReply(reply);
+        if (reply && reply.ok === false) {
+          setInlineMessage($('diag-msg'), reply.error || 'Unable to load status.', 'err');
+          return;
+        }
+        if (reply && reply.error) {
+          setInlineMessage($('diag-msg'), reply.error, 'err');
+        }
+      });
+    }, $('diag-msg')).finally(function () {
+      setBanner('', '');
+    });
+  }
+
+  $('account-form-view').addEventListener('submit', handleConnectSubmit);
+  $('toggle-password-btn').addEventListener('click', handleTogglePassword);
+  $('dexcom-region').addEventListener('change', handleRegionChange);
+  $('edit-login-btn').addEventListener('click', handleEditLogin);
+  $('cancel-edit-btn').addEventListener('click', handleCancelEdit);
+  $('disconnect-btn').addEventListener('click', handleDisconnectClick);
+  $('refresh-btn').addEventListener('click', handleRefreshClick);
+  $('check-api-btn').addEventListener('click', handleCheckApiClick);
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') {
+      stopBackgroundTimers();
+      resetPasswordVisibility();
+    } else {
+      resumeForegroundTimers();
+    }
+  });
+
+  window.addEventListener('pagehide', function () {
+    stopBackgroundTimers();
+    resetPasswordVisibility();
+    $('dexcom-password').value = '';
+  });
+
+  render();
+
+  if (typeof Pebble !== 'undefined' && typeof Pebble.addEventListener === 'function') {
+    Pebble.addEventListener('ready', function (event) {
+      if (!event || event.target !== 'plugin') return;
+      loadInitialState();
+    });
+  } else {
+    setBanner('Preview mode — open inside the Pebble app to connect.', 'warn');
+  }
+})();
+</script>
+</body>
+</html>

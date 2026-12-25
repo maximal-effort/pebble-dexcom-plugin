@@ -1,0 +1,146 @@
+{
+  "name": "pebble-dexcom-plugin",
+  "version": "1.0.0",
+  "description": "Pebble plugin that reads real-time blood glucose readings and 6-hour history from Dexcom Share and exposes them via health/glucose.",
+  "author": "maximal-effort",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "pebble-plugin"
+  ],
+  "dependencies": {},
+  "dexcomApiContract": {
+    "version": "share-v2.0",
+    "display": "v2.0"
+  },
+  "scripts": {
+    "bundle": "node scripts/bundle_plugin.js",
+    "test": "node --test \"tests/*.test.js\"",
+    "check-api": "node scripts/check_dexcom_api.js"
+  },
+  "pebble": {
+    "displayName": "Pebble Dexcom Plugin",
+    "uuid": "47e441cf-d9cd-453e-b04d-e9254008e933",
+    "sdkVersion": "3",
+    "manifestVersion": 2,
+    "projectType": "plugin",
+    "configPage": "src/config.html",
+    "usesPermissions": [
+      {
+        "name": "Internet",
+        "parameters": {
+          "domains": [
+            "share2.dexcom.com"
+          ]
+        },
+        "reason": "To read glucose values from your US Dexcom Share account",
+        "required": true
+      },
+      {
+        "name": "Internet",
+        "parameters": {
+          "domains": [
+            "shareous1.dexcom.com"
+          ]
+        },
+        "reason": "To read glucose values from your Outside-US Dexcom Share account",
+        "required": false
+      },
+      {
+        "name": "Internet",
+        "parameters": {
+          "domains": [
+            "share.dexcom.jp"
+          ]
+        },
+        "reason": "To read glucose values from your Japan Dexcom Share account",
+        "required": false
+      }
+    ],
+    "plugin": {
+      "description": "Reads real-time blood glucose readings and 6-hour history from Dexcom Share for Pebble watchfaces and apps (via Pebble Dexcom Plugin). Configure your Dexcom Share account in settings.",
+      "script": "plugin.js",
+      "definesPermissions": [
+        {
+          "name": "ReadDexcomGlucose",
+          "kind": "read",
+          "label": "Read your Dexcom glucose readings"
+        }
+      ],
+      "sources": [
+        {
+          "category": "health",
+          "items": [
+            "glucose"
+          ],
+          "supportsMultiple": false,
+          "suggestedRefreshIntervalSec": 300,
+          "callerPermissions": [
+            "ReadDexcomGlucose"
+          ],
+          "properties": {
+            "name": [
+              "shortText"
+            ],
+            "provider": [
+              "shortText"
+            ],
+            "status": [
+              "shortText",
+              "longText"
+            ],
+            "value": [
+              "numericValue",
+              "shortText",
+              "longText"
+            ],
+            "trend": [
+              "numericValue",
+              "shortText",
+              "longText"
+            ],
+            "delta": [
+              "numericValue",
+              "shortText",
+              "longText"
+            ],
+            "time": [
+              "timestamp",
+              "shortText"
+            ],
+            "history": [
+              "series.numericValue"
+            ],
+            "api_version": [
+              "shortText",
+              "longText"
+            ]
+          }
+        }
+      ],
+      "actions": [
+        {
+          "name": "refresh",
+          "description": "Refresh your latest Dexcom glucose readings via Pebble Dexcom Plugin.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "targets": [
+            "health/glucose"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ReadDexcomGlucose"
+          ]
+        }
+      ]
+    }
+  }
+}
