@@ -549,7 +549,8 @@ describe('Pebble Dexcom Plugin — Security, Concurrency & Transport Hardening',
         // Probe works without logging in, without timers, without response.headers, and without Content-Type
         const probeRes = await h.config({ type: 'check_api_health', region: 'us' });
         assert.equal(probeRes.ok, true, 'probe must succeed in CoreApp parity mode: ' + JSON.stringify(probeRes));
-        assert.equal(probeRes.state.apiCompatible, true);
+        assert.equal(probeRes.probe.compatible, true);
+        assert.equal(probeRes.state.apiCompatible, null);
 
         const probeReq = h.dexcom.calls('ReadPublisherLatestGlucoseValues')[0];
         assert.equal(probeReq.query.sessionId, harness.PROBE_SESSION_ID);
@@ -713,6 +714,13 @@ describe('Pebble Dexcom Plugin — Security, Concurrency & Transport Hardening',
         let reply = null;
         await runtime.handleConfig({ type: 'disconnect' }, (r) => { reply = r; });
         assert.equal(reply.ok, false);
-        assert.equal(reply.error, 'Unexpected error. Please try again.');
+        assert.equal(reply.code, 'disconnect_pending');
+        assert.equal(reply.error, 'Could not clear saved credentials yet. Tap Disconnect again to retry.');
+
+        runtime.sync.refresh = () => Promise.reject(new Error('internal secret path /tmp/boom'));
+        let refreshErrReply = null;
+        await runtime.handleConfig({ type: 'refresh' }, (r) => { refreshErrReply = r; });
+        assert.equal(refreshErrReply.ok, false);
+        assert.equal(refreshErrReply.error, 'Unexpected error. Please try again.');
     });
 });

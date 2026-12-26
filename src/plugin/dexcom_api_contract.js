@@ -3,6 +3,7 @@
 var CONTRACT_VERSION = 'share-v2.0';
 var DISPLAY_VERSION = 'v2.0';
 var APPLICATION_ID = 'd89443d2-327c-4a6f-89e5-496bbb0317db';
+var APPLICATION_ID_JP = 'd8665ade-9673-4e27-9ff6-92db4ce13d13';
 var ZERO_UUID = '00000000-0000-0000-0000-000000000000';
 var PROBE_SESSION_ID = '11111111-1111-1111-1111-111111111111';
 var UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -15,6 +16,12 @@ var REGION_HOSTS = Object.freeze({
   us: 'share2.dexcom.com',
   ous: 'shareous1.dexcom.com',
   jp: 'share.dexcom.jp'
+});
+
+var REGION_APPLICATION_IDS = Object.freeze({
+  us: APPLICATION_ID,
+  ous: APPLICATION_ID,
+  jp: APPLICATION_ID_JP
 });
 
 var AUTH_FAULT_CODES = Object.freeze({
@@ -119,6 +126,10 @@ function normalizeRegion(region) {
   return isValidRegion(region) ? region : 'us';
 }
 
+function getApplicationId(region) {
+  return REGION_APPLICATION_IDS[normalizeRegion(region)];
+}
+
 function getHeaderValue(headers, name) {
   if (!headers) {
     return '';
@@ -146,11 +157,11 @@ function getHeaderValue(headers, name) {
 
 function isHtmlResponse(headers, bodyText) {
   var contentType = getHeaderValue(headers, 'content-type').toLowerCase();
-  if (contentType.indexOf('text/html') !== -1) {
+  if (contentType.indexOf('text/html') !== -1 || contentType.indexOf('application/xhtml+xml') !== -1) {
     return true;
   }
   if (typeof bodyText === 'string') {
-    if (/^\s*(?:<!doctype\s+html\b|<html\b|<head\b|<body\b|<title\b|<h[1-6]\b|<div\b|<p\b|<center\b|<!--)/i.test(bodyText)) {
+    if (/^\s*(?:<!doctype\s+html\b|<\?xml\b|<html\b|<head\b|<body\b|<title\b|<meta\b|<script\b|<h[1-6]\b|<div\b|<p\b|<center\b|<!--)/i.test(bodyText)) {
       return true;
     }
   }
@@ -255,6 +266,7 @@ class DexcomApiContract {
     this.contractVersion = CONTRACT_VERSION;
     this.displayVersion = DISPLAY_VERSION;
     this.applicationId = APPLICATION_ID;
+    this.REGION_APPLICATION_IDS = REGION_APPLICATION_IDS;
     this.ZERO_UUID = ZERO_UUID;
     this.PROBE_SESSION_ID = PROBE_SESSION_ID;
     this.REGION_HOSTS = REGION_HOSTS;
@@ -266,6 +278,10 @@ class DexcomApiContract {
 
   normalizeRegion(region) {
     return normalizeRegion(region);
+  }
+
+  getApplicationId(region) {
+    return getApplicationId(region);
   }
 
   getHost(region) {
@@ -301,11 +317,11 @@ class DexcomApiContract {
     return this.getReadLatestUrl(region, PROBE_SESSION_ID, 5, 1);
   }
 
-  getAuthProbePayload() {
+  getAuthProbePayload(region) {
     return {
       accountId: PROBE_SESSION_ID,
       password: 'x',
-      applicationId: APPLICATION_ID
+      applicationId: this.getApplicationId(region)
     };
   }
 
@@ -390,6 +406,13 @@ class DexcomApiContract {
             kind: 'session_error',
             code: codeLower,
             isSessionFault: true
+          });
+        }
+        if (codeLower === 'invalidargument' && (context === 'auth' || context === 'login_by_id')) {
+          return makeFault({
+            kind: 'auth_error',
+            code: codeLower,
+            isAuthFailure: true
           });
         }
         return makeFault({
@@ -766,11 +789,11 @@ class DexcomApiContract {
 
     var fault = parseWcfFault(bodyText);
     var contentTypeOk = hasExplicitContentType(headers) ? isJsonContentType(headers) : true;
-    if (!fault && status === 403) {
+    if (!fault && (status === 401 || status === 403)) {
       return {
         ok: false,
         compatible: null,
-        code: 'http_403',
+        code: 'http_' + status,
         status: status,
         detailCode: 'network_error',
         isTransient: true,
@@ -893,11 +916,11 @@ class DexcomApiContract {
     }
 
     var fault = parseWcfFault(bodyText);
-    if (!fault && status === 403) {
+    if (!fault && (status === 401 || status === 403)) {
       return {
         ok: false,
         compatible: null,
-        code: 'http_403',
+        code: 'http_' + status,
         status: status,
         detailCode: 'network_error',
         isTransient: true,
@@ -955,6 +978,8 @@ class DexcomApiContract {
 DexcomApiContract.CONTRACT_VERSION = CONTRACT_VERSION;
 DexcomApiContract.DISPLAY_VERSION = DISPLAY_VERSION;
 DexcomApiContract.APPLICATION_ID = APPLICATION_ID;
+DexcomApiContract.APPLICATION_ID_JP = APPLICATION_ID_JP;
+DexcomApiContract.REGION_APPLICATION_IDS = REGION_APPLICATION_IDS;
 DexcomApiContract.ZERO_UUID = ZERO_UUID;
 DexcomApiContract.PROBE_SESSION_ID = PROBE_SESSION_ID;
 DexcomApiContract.REGION_HOSTS = REGION_HOSTS;
@@ -967,6 +992,7 @@ DexcomApiContract.AUTH_PROBE_ACCEPTED_CODES = AUTH_PROBE_ACCEPTED_CODES;
 DexcomApiContract.TRANSIENT_WCF_FAULT_CODES = TRANSIENT_WCF_FAULT_CODES;
 DexcomApiContract.isValidRegion = isValidRegion;
 DexcomApiContract.normalizeRegion = normalizeRegion;
+DexcomApiContract.getApplicationId = getApplicationId;
 DexcomApiContract.isHtmlResponse = isHtmlResponse;
 DexcomApiContract.isJsonContentType = isJsonContentType;
 DexcomApiContract.parseWcfFault = parseWcfFault;
@@ -978,6 +1004,8 @@ module.exports = {
   CONTRACT_VERSION: CONTRACT_VERSION,
   DISPLAY_VERSION: DISPLAY_VERSION,
   APPLICATION_ID: APPLICATION_ID,
+  APPLICATION_ID_JP: APPLICATION_ID_JP,
+  REGION_APPLICATION_IDS: REGION_APPLICATION_IDS,
   ZERO_UUID: ZERO_UUID,
   PROBE_SESSION_ID: PROBE_SESSION_ID,
   REGION_HOSTS: REGION_HOSTS,
@@ -990,6 +1018,7 @@ module.exports = {
   TRANSIENT_WCF_FAULT_CODES: TRANSIENT_WCF_FAULT_CODES,
   isValidRegion: isValidRegion,
   normalizeRegion: normalizeRegion,
+  getApplicationId: getApplicationId,
   isHtmlResponse: isHtmlResponse,
   isJsonContentType: isJsonContentType,
   parseWcfFault: parseWcfFault,

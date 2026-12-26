@@ -223,9 +223,14 @@ class GlucoseSourcePresenter {
     }
 
     var statusTpl = resolveStatusTemplate(snapshot, nowSec);
-    var apiLong = snapshot.apiCompatible
-      ? ('Dexcom Share ' + this._apiVersionShort + ' (compatible)')
-      : ('Dexcom Share ' + this._apiVersionShort + ' (API drift)');
+    var apiIsUnchecked = snapshot.apiCompatible === null ||
+      snapshot.apiCompatible === undefined ||
+      (snapshot.apiCompatible !== false && snapshot.apiCheckedAtMs === 0);
+    var apiLong = apiIsUnchecked
+      ? ('Dexcom Share ' + this._apiVersionShort + ' (unchecked)')
+      : (snapshot.apiCompatible
+        ? ('Dexcom Share ' + this._apiVersionShort + ' (compatible)')
+        : ('Dexcom Share ' + this._apiVersionShort + ' (API drift)'));
 
     var properties = {
       name: { shortText: { text: PLUGIN_DISPLAY_NAME } },
@@ -277,11 +282,15 @@ class GlucoseSourcePresenter {
       }
     }
 
+    var epoch = (typeof snapshot.accountEpoch === 'number' && isFinite(snapshot.accountEpoch) && snapshot.accountEpoch > 0)
+      ? Math.floor(snapshot.accountEpoch)
+      : 0;
+
     return {
       validUntilMs: this._computeValidUntilMs(snapshot, effNowMs, nowSec),
       instances: [
         {
-          instanceId: INSTANCE_ID,
+          instanceId: INSTANCE_ID + '-' + epoch,
           properties: properties
         }
       ]
@@ -298,9 +307,23 @@ class GlucoseSourcePresenter {
     var latest = readings.length > 0 ? readings[0] : null;
     var prev = readings.length > 1 ? readings[1] : null;
     var statusTpl = resolveStatusTemplate(snapshot, nowSec);
-    var apiLong = snapshot.apiCompatible
-      ? ('Dexcom Share ' + this._apiVersionShort + ' (compatible)')
-      : ('Dexcom Share ' + this._apiVersionShort + ' (API drift)');
+    var apiCheckedAtMs = (typeof snapshot.apiCheckedAtMs === 'number' && isFinite(snapshot.apiCheckedAtMs) && snapshot.apiCheckedAtMs > 0)
+      ? Math.floor(snapshot.apiCheckedAtMs)
+      : 0;
+    var apiIsUnchecked = snapshot.apiCompatible === null ||
+      (snapshot.apiCompatible !== false && snapshot.apiCheckedAtMs === 0);
+    var cfgApiCompatible;
+    var apiLong;
+    if (apiIsUnchecked) {
+      cfgApiCompatible = null;
+      apiLong = '';
+    } else if (snapshot.apiCompatible) {
+      cfgApiCompatible = true;
+      apiLong = 'Dexcom service is compatible.';
+    } else {
+      cfgApiCompatible = false;
+      apiLong = 'Dexcom may have changed their service. Check for a plugin update.';
+    }
 
     var isLive = Boolean(
       allowScalarsAndTime &&
@@ -367,8 +390,9 @@ class GlucoseSourcePresenter {
       historyCount: historyCount,
       historyMax: MAX_BINS,
       apiVersion: this._apiVersionShort,
-      apiCompatible: Boolean(snapshot.apiCompatible),
+      apiCompatible: cfgApiCompatible,
       apiStatusLong: apiLong,
+      apiCheckedAtMs: apiCheckedAtMs,
       vaultAuthLocked: vaultAuthLocked,
       loginCooldownSec: loginCooldownSec,
       authLocked: Boolean(vaultAuthLocked || loginCooldownSec > 0),

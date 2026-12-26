@@ -49,7 +49,7 @@ function formatSyncMessage(res) {
     case 'permission_blocked':
       return 'Permission to connect to ' + res.host + ' was blocked.';
     case 'api_incompatible':
-      return 'Dexcom Share returned an unexpected API response. Test API contract compatibility.';
+      return 'Dexcom service returned an unexpected response. Check for a plugin update.';
     case 'auth_failed':
       return 'Invalid Dexcom Share username, password, or region.';
     case 'network_error':
@@ -57,15 +57,15 @@ function formatSyncMessage(res) {
     case 'refresh_cooldown':
       return 'Wait ' + res.cooldownRemainingSec + 's before refreshing again.';
     case 'probe_cooldown':
-      return 'Wait ' + res.cooldownRemainingSec + 's before testing API contract again.';
+      return 'Wait ' + res.cooldownRemainingSec + 's before checking the connection again.';
     case 'probe_ok':
-      return 'Dexcom Share API ' + (res.displayVersion || 'v2.0') + ' is compatible.';
+      return 'Dexcom service OK.';
     case 'probe_transient':
-      return 'Dexcom Share returned a temporary network or gateway response.';
+      return 'Dexcom returned a temporary network or gateway response.';
     case 'probe_drift':
-      return 'Dexcom Share API contract drift detected.';
+      return 'Dexcom service changed. Check for a plugin update.';
     case 'probe_network_error':
-      return 'Could not reach Dexcom Share to test API contract.';
+      return 'Could not reach Dexcom to check the connection.';
     default:
       return '';
   }
@@ -136,13 +136,13 @@ class PluginConfigController {
   _currentStateAndBlocked(regionOverride) {
     var self = this;
     return this._sync.getSnapshot({ allowNetwork: false }).then(function (snapshot) {
-      var targetRegion = (regionOverride && self._contract && self._contract.isValidRegion(regionOverride))
-        ? regionOverride
-        : snapshot.region;
+      var hasOverride = Boolean(regionOverride && self._contract && self._contract.isValidRegion(regionOverride));
+      var targetRegion = hasOverride ? regionOverride : snapshot.region;
+      var sameAsActive = targetRegion === snapshot.region;
       return self._reach.checkActiveRegion(targetRegion).then(function (reachStatus) {
         return {
           snapshot: snapshot,
-          blocked: reachStatus.blocked || snapshot.blocked || null
+          blocked: reachStatus.blocked || (sameAsActive ? snapshot.blocked : null) || null
         };
       });
     });
@@ -150,8 +150,13 @@ class PluginConfigController {
 
   _failWithState(respond, errorMessage, secrets, extra) {
     var self = this;
-    var safeMsg = this._redactor.scrubText(errorMessage || 'Request failed.', secrets);
+    var safeMsg = secrets
+      ? this._redactor.scrubText(errorMessage || 'Request failed.', secrets)
+      : (errorMessage || 'Request failed.');
     return this._currentStateAndBlocked().then(function (cur) {
+      if (cur.snapshot && (cur.snapshot.clearedPendingDisconnect || cur.snapshot.permissionTransition)) {
+        self._notifySources();
+      }
       respond(self._buildStateReply(false, cur.snapshot, cur.blocked, Object.assign({
         error: safeMsg
       }, extra || {})));
@@ -183,6 +188,9 @@ class PluginConfigController {
           return this._failWithState(respond, 'Unexpected arguments for status request.');
         }
         return this._currentStateAndBlocked().then(function (cur) {
+          if (cur.snapshot && (cur.snapshot.clearedPendingDisconnect || cur.snapshot.permissionTransition)) {
+            self._notifySources();
+          }
           respond(self._buildStateReply(true, cur.snapshot, cur.blocked));
         }).catch(function (err) {
           return self._handleUnexpectedError(respond, err, secretsForRedaction);
@@ -197,6 +205,9 @@ class PluginConfigController {
           return this._failWithState(respond, 'Invalid Dexcom region.');
         }
         return this._currentStateAndBlocked(message.region).then(function (cur) {
+          if (cur.snapshot && (cur.snapshot.clearedPendingDisconnect || cur.snapshot.permissionTransition)) {
+            self._notifySources();
+          }
           respond(self._buildStateReply(true, cur.snapshot, cur.blocked));
         }).catch(function (err) {
           return self._handleUnexpectedError(respond, err, secretsForRedaction);
@@ -218,15 +229,15 @@ class PluginConfigController {
         secretsForRedaction = { username: username, password: password };
 
         if (username.length === 0 || password.length === 0) {
-          return this._failWithState(respond, 'Enter your Dexcom Share username and password.', secretsForRedaction);
+          return this._failWithState(respond, 'Enter your Dexcom Share username and password.');
         }
         if (CTRL_CHAR_PATTERN.test(username) || CTRL_CHAR_PATTERN.test(password)) {
-          return this._failWithState(respond, 'Credentials contain invalid control characters.', secretsForRedaction);
+          return this._failWithState(respond, 'Credentials contain invalid control characters.');
         }
 
         var region = message.region === undefined ? 'us' : message.region;
         if (!this._contract || !this._contract.isValidRegion(region)) {
-          return this._failWithState(respond, 'Select a valid Dexcom region (US, Outside US, or Japan).', secretsForRedaction);
+          return this._failWithState(respond, 'Select a valid Dexcom region (US, Outside US, or Japan).');
         }
 
         return this._sync.connect(username, password, region).then(function (res) {
@@ -237,8 +248,11 @@ class PluginConfigController {
             }));
             return;
           }
+          var connectErr = res.error
+            ? self._redactor.scrubText(res.error, secretsForRedaction)
+            : (formatSyncMessage(res) || 'Connection failed.');
           respond(self._buildStateReply(false, res.snapshot, res.blocked || null, {
-            error: self._redactor.scrubText(res.error || formatSyncMessage(res) || 'Connection failed.', secretsForRedaction),
+            error: connectErr,
             probe: res.probe
           }));
         }).catch(function (err) {
@@ -256,7 +270,17 @@ class PluginConfigController {
             message: res.message || formatSyncMessage(res) || 'Disconnected from Dexcom Share.'
           }));
         }).catch(function (err) {
-          return self._handleUnexpectedError(respond, err, secretsForRedaction);
+          var safeErr = self._redactor.scrubError(err, secretsForRedaction);
+          if (self._logger) {
+            self._logger.error('Disconnect failed:', safeErr);
+          }
+          respond({
+            ok: false,
+            code: 'disconnect_pending',
+            error: 'Could not clear saved credentials yet. Tap Disconnect again to retry.',
+            state: null,
+            blocked: null
+          });
         });
       }
 
@@ -271,9 +295,6 @@ class PluginConfigController {
             }));
             return;
           }
-          if (res.changed) {
-            self._notifySources();
-          }
           var blocked = (res.snapshot && res.snapshot.blocked) || null;
           var status = res.snapshot ? res.snapshot.status : 'network_error';
           var isErrorStatus = (
@@ -284,11 +305,15 @@ class PluginConfigController {
             status === 'api_incompatible'
           );
           if (isErrorStatus) {
+            if (res.changed) {
+              self._notifySources();
+            }
             var errReply = self._buildStateReply(false, res.snapshot, blocked);
             errReply.error = (errReply.state && errReply.state.statusLong) || 'Unable to sync Dexcom readings.';
             respond(errReply);
             return;
           }
+          self._notifySources();
           respond(self._buildStateReply(true, res.snapshot, blocked, {
             message: res.changed ? 'Synced latest Dexcom readings.' : 'Dexcom readings are up to date.'
           }));
@@ -299,7 +324,7 @@ class PluginConfigController {
 
       if (type === 'check_api_health') {
         if (!hasOnlyAllowedKeys(message, ALLOWED_REGION_ONLY_KEYS)) {
-          return this._failWithState(respond, 'Unexpected arguments for API health test.');
+          return this._failWithState(respond, 'Unexpected arguments for connection check.');
         }
         if (message.region !== undefined && (!this._contract || !this._contract.isValidRegion(message.region))) {
           return this._failWithState(respond, 'Invalid Dexcom region.');
@@ -315,8 +340,12 @@ class PluginConfigController {
             }));
             return;
           }
+          var probeErr = res.error
+            ? self._redactor.scrubText(res.error)
+            : (formatSyncMessage(res) || 'Connection check failed.');
           respond(self._buildStateReply(false, res.snapshot, res.blocked || null, {
-            error: self._redactor.scrubText(res.error || formatSyncMessage(res) || 'API health check failed.'),
+            error: probeErr,
+            code: res.code,
             probe: res.probe
           }));
         }).catch(function (err) {
@@ -335,7 +364,7 @@ class PluginConfigController {
     if (this._logger) {
       this._logger.error('Config handler error:', safeErr);
     }
-    return this._failWithState(respond, 'Unexpected error. Please try again.', secrets);
+    return this._failWithState(respond, 'Unexpected error. Please try again.');
   }
 }
 

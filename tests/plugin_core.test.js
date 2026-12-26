@@ -519,7 +519,8 @@ describe('Pebble Dexcom Plugin — Core Engine & Contract', () => {
             });
             const res = await h.config({ type: 'check_api_health', region: 'us' });
             assert.equal(res.ok, true, `probe should succeed for ${code}: ${JSON.stringify(res)}`);
-            assert.equal(res.state.apiCompatible, true, `${code} must be treated as compatible`);
+            assert.equal(res.probe.compatible, true, `${code} must be treated as compatible`);
+            assert.equal(res.state.apiCompatible, null, 'unconfigured active state remains unchecked');
             const probeReq = h.dexcom.calls('ReadPublisherLatestGlucoseValues').slice(-1)[0];
             assert.equal(probeReq.query.sessionId, harness.PROBE_SESSION_ID, 'probe must use PROBE_SESSION_ID');
             assert.equal(probeReq.rawBody, undefined, 'bodyless probe must omit body');
@@ -531,7 +532,8 @@ describe('Pebble Dexcom Plugin — Core Engine & Contract', () => {
         h.dexcom.omitResponseHeaders = true;
         const noHeadersProbe = await h.config({ type: 'check_api_health', region: 'us' });
         assert.equal(noHeadersProbe.ok, true, 'probe should succeed when response.headers is undefined');
-        assert.equal(noHeadersProbe.state.apiCompatible, true);
+        assert.equal(noHeadersProbe.probe.compatible, true);
+        assert.equal(noHeadersProbe.state.apiCompatible, null);
         h.dexcom.omitResponseHeaders = false;
         h.clock.advance(16_000);
 
@@ -584,17 +586,20 @@ describe('Pebble Dexcom Plugin — Core Engine & Contract', () => {
         assert.equal(h.dexcom.calls().length, 0, 'public refresh must honor 1h api_incompatible backoff');
     });
 
-    it('Settings refresh returns ok:false on error states and calls refreshSources only when changed', async () => {
+    it('Settings refresh returns ok:false on error states and always calls refreshSources on success', async () => {
         const h = harness.create();
         const t0 = h.clock.nowSec();
         h.dexcom.seedReadings([{ ts: t0 - 30, value: 118, trend: 4 }]);
         await connectDefault(h);
 
-        // Unchanged readings -> ok: true, but refreshSources NOT called
+        // Unchanged readings -> ok: true, AND refreshSources(['health/glucose']) still fires on manual config refresh (Item 17)
         h.refreshed.length = 0;
         const unchanged = await h.config({ type: 'refresh' });
         assert.equal(unchanged.ok, true);
-        assert.equal(h.refreshed.length, 0, 'Settings refresh must not fire refreshSources when unchanged');
+        assert.ok(
+            h.refreshed.some((keys) => Array.isArray(keys) && keys.includes('health/glucose')),
+            'Settings refresh must fire refreshSources on successful manual refresh even when readings are unchanged'
+        );
 
         // New reading -> ok: true AND refreshSources(['health/glucose']) called
         h.clock.advance(310_000);
@@ -1205,10 +1210,14 @@ describe('Build Tooling Parity & Offline API Canary', () => {
         assert.equal(h6Res.compatible, false);
         assert.equal(h6Res.fault.code, 'no_valid_readings');
 
-        // M1: InvalidArgument on auth endpoint -> api_incompatible (not session_error)
+        // M1 + Item 16: InvalidArgument on auth endpoint without applicationId -> auth_error; with applicationId -> api_incompatible
         const invAuth = contract.classifyFault(500, { 'content-type': 'application/json' }, JSON.stringify({ Code: 'InvalidArgument' }), 'auth');
-        assert.equal(invAuth.isApiIncompatible, true);
+        assert.equal(invAuth.isAuthFailure, true);
+        assert.equal(invAuth.isApiIncompatible, false);
         assert.equal(invAuth.isSessionFault, false);
+        const invAppId = contract.classifyFault(500, { 'content-type': 'application/json' }, JSON.stringify({ Code: 'InvalidArgument', Message: 'Invalid applicationId' }), 'auth');
+        assert.equal(invAppId.isApiIncompatible, true);
+        assert.equal(invAppId.isSessionFault, false);
 
         // M2: Non-WCF 400, 422, 204, and WT epoch-seconds (1970) -> api_incompatible
         assert.equal(contract.classifyFault(400, { 'content-type': 'application/json' }, JSON.stringify({ title: 'Bad Request' }), 'read').isApiIncompatible, true);
@@ -1302,13 +1311,14 @@ describe('Build Tooling Parity & Offline API Canary', () => {
         assert.equal(contract.validateReadingsResponse(200, { 'content-type': 'application/json' }, JSON.stringify([{ WT: 'Date(' + ((baseNowSec - 60) * 1000) + ')', Value: 120, Trend: 'Flat', Units: 'mmol/L' }]), baseNowSec).compatible, false);
         assert.equal(contract.validateReadingsResponse(200, { 'content-type': 'application/json' }, JSON.stringify([{ WT: 'Date(' + ((baseNowSec - 60) * 1000) + ')', Value: 39, Trend: 'Flat' }]), baseNowSec).ok, true);
 
-        // M-New-1: Auth probe accepts SSO_AuthenticateMaxAttemptsExceeded; both probes treat SSO_InternalError & bare 403 as transient (401 remains drift)
+        // M-New-1 + Item 21: Auth probe accepts SSO_AuthenticateMaxAttemptsExceeded; both probes treat SSO_InternalError & bare non-WCF 401/403 as transient
         assert.equal(contract.validateAuthProbeResponse(500, { 'content-type': 'application/json' }, '{"Code":"SSO_AuthenticateMaxAttemptsExceeded"}').compatible, true);
         assert.equal(contract.validateAuthProbeResponse(500, { 'content-type': 'application/json' }, '{"Code":"SSO_InternalError"}').isTransient, true);
         assert.equal(contract.validateProbeResponse(500, { 'content-type': 'application/json' }, '{"Code":"SSO_ServiceUnavailable"}').isTransient, true);
         assert.equal(contract.validateProbeResponse(403, { 'content-type': 'application/json' }, '{"message":"WAF block"}').isTransient, true);
         assert.equal(contract.validateAuthProbeResponse(403, { 'content-type': 'application/json' }, '{"message":"WAF block"}').isTransient, true);
-        assert.equal(contract.validateProbeResponse(401, { 'content-type': 'application/json' }, '{"message":"Bearer required"}').compatible, false);
+        assert.equal(contract.validateProbeResponse(401, { 'content-type': 'application/json' }, '{"message":"Bearer required"}').isTransient, true);
+        assert.equal(contract.validateProbeResponse(401, { 'content-type': 'application/json' }, '{"message":"Bearer required"}').compatible, null);
 
         // M-New-2: Fault probe does NOT wipe confirmed reading-schema drift (no_valid_readings)
         const hSchema = harness.create();
@@ -1323,7 +1333,7 @@ describe('Build Tooling Parity & Offline API Canary', () => {
         assert.equal(schemaErr.data.instances[0].properties.status.shortText.text, 'api_err');
         const schemaProbe = await hSchema.config({ type: 'check_api_health', region: 'us' });
         assert.equal(schemaProbe.ok, true);
-        assert.match(schemaProbe.message, /drift/i);
+        assert.equal(schemaProbe.message, 'Dexcom service changed. Check for a plugin update.');
         assert.equal(schemaProbe.probe.compatible, false);
         assert.equal(schemaProbe.probe.code, 'no_valid_readings');
         assert.equal(schemaProbe.state.apiCompatible, false);

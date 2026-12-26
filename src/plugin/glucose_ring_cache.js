@@ -79,6 +79,8 @@ class GlucoseRingCache {
       version: RING_CACHE_VERSION,
       accountEpoch: toNonNegInt(accountEpoch),
       backfillCoveredSinceTs: 0,
+      backfillCoveredUntilTs: 0,
+      fullBackfillUntilTs: 0,
       readings: []
     };
   }
@@ -129,11 +131,27 @@ class GlucoseRingCache {
       this.clear(epoch);
       return this._emptyState(epoch);
     }
+    var readings = sanitizeReadings(parsed.readings, effNow);
+    var coveredSince = toNonNegInt(parsed.backfillCoveredSinceTs);
+    var coveredUntil = toNonNegInt(parsed.backfillCoveredUntilTs);
+    var fullBackfillUntil = toNonNegInt(parsed.fullBackfillUntilTs);
+    if (coveredUntil === 0 && coveredSince > 0 && readings.length > 0) {
+      coveredUntil = readings[0].ts;
+    }
+    if (coveredUntil > effNow + MAX_FUTURE_DRIFT_SEC) {
+      coveredSince = 0;
+      coveredUntil = 0;
+    }
+    if (fullBackfillUntil > effNow + MAX_FUTURE_DRIFT_SEC) {
+      fullBackfillUntil = 0;
+    }
     return {
       version: RING_CACHE_VERSION,
       accountEpoch: epoch,
-      backfillCoveredSinceTs: toNonNegInt(parsed.backfillCoveredSinceTs),
-      readings: sanitizeReadings(parsed.readings, effNow)
+      backfillCoveredSinceTs: coveredSince,
+      backfillCoveredUntilTs: coveredUntil,
+      fullBackfillUntilTs: fullBackfillUntil,
+      readings: readings
     };
   }
 
@@ -147,19 +165,6 @@ class GlucoseRingCache {
     var prevLatestTs = current.readings.length > 0 ? current.readings[0].ts : 0;
     var windowStartTs = Math.max(MIN_VALID_TS, effFetchStart - reqMin * 60);
 
-    // Contiguous window union: never narrowed by delta fetches, never derived from oldestReading.ts,
-    // and resets if the fetch window fails to overlap prevLatestTs.
-    var nextCovered;
-    if (current.backfillCoveredSinceTs > 0) {
-      if (prevLatestTs > 0 && windowStartTs > prevLatestTs) {
-        nextCovered = windowStartTs;
-      } else {
-        nextCovered = Math.min(current.backfillCoveredSinceTs, windowStartTs);
-      }
-    } else {
-      nextCovered = windowStartTs;
-    }
-
     var combined = [];
     if (Array.isArray(incoming)) {
       for (var i = 0; i < incoming.length; i++) {
@@ -171,10 +176,37 @@ class GlucoseRingCache {
     }
 
     var merged = sanitizeReadings(combined, effNow);
+    var isFullWindowFetch = (reqMin * 60) >= FULL_HISTORY_WINDOW_SEC;
+    var verifiedMark = isFullWindowFetch
+      ? Math.max(effFetchStart, merged.length > 0 ? merged[0].ts : 0)
+      : 0;
+
+    // Contiguous window union: never narrowed by delta fetches, never derived from oldestReading.ts,
+    // and resets whenever prevLatestTs === 0 or the fetch window fails to overlap backfillCoveredUntilTs.
+    var nextCovered;
+    var nextCoveredUntil;
+    var fullBackfillUntilTs;
+    if (current.backfillCoveredSinceTs > 0 &&
+        prevLatestTs > 0 &&
+        current.backfillCoveredUntilTs > 0 &&
+        windowStartTs <= current.backfillCoveredUntilTs) {
+      nextCovered = Math.min(current.backfillCoveredSinceTs, windowStartTs);
+      nextCoveredUntil = Math.max(current.backfillCoveredUntilTs, effFetchStart);
+      fullBackfillUntilTs = isFullWindowFetch
+        ? Math.max(current.fullBackfillUntilTs || 0, verifiedMark)
+        : (current.fullBackfillUntilTs || 0);
+    } else {
+      nextCovered = windowStartTs;
+      nextCoveredUntil = effFetchStart;
+      fullBackfillUntilTs = verifiedMark;
+    }
+
     var nextState = {
       version: RING_CACHE_VERSION,
       accountEpoch: epoch,
       backfillCoveredSinceTs: nextCovered,
+      backfillCoveredUntilTs: nextCoveredUntil,
+      fullBackfillUntilTs: fullBackfillUntilTs,
       readings: merged
     };
 
@@ -190,6 +222,30 @@ class GlucoseRingCache {
     return state.backfillCoveredSinceTs > (effNow - FULL_HISTORY_WINDOW_SEC);
   }
 
+  hasInternalGaps(state, nowSec) {
+    var effNow = toNonNegInt(nowSec) || Math.floor(Date.now() / 1000);
+    if (!state || !Array.isArray(state.readings) || state.readings.length < 2) {
+      return false;
+    }
+    var windowMinTs = effNow - FULL_HISTORY_WINDOW_SEC;
+    var verifiedUntilTs = toNonNegInt(state.fullBackfillUntilTs);
+    var readings = state.readings;
+    for (var i = 0; i < readings.length - 1; i++) {
+      var newer = readings[i];
+      var older = readings[i + 1];
+      if (!newer || !older) {
+        continue;
+      }
+      if (newer.ts < windowMinTs || newer.ts <= verifiedUntilTs) {
+        break;
+      }
+      if ((newer.ts - Math.max(older.ts, windowMinTs)) > 600) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   hasReadingsInSixHourWindow(state, nowSec) {
     var effNow = toNonNegInt(nowSec) || Math.floor(Date.now() / 1000);
     if (!state || !Array.isArray(state.readings) || state.readings.length === 0) {
@@ -199,7 +255,10 @@ class GlucoseRingCache {
     return Boolean(latest && (effNow - latest.ts) < SIX_HOURS_SEC);
   }
 
-  planFetch(state, nowSec, needsFullHistory) {
+  planFetch(state, nowSec, needsFullHistory, opts) {
+    if (opts && opts.forceFullHistory) {
+      return { minutes: 365, maxCount: 72, isBackfill: true };
+    }
     if (!needsFullHistory) {
       return { minutes: 20, maxCount: 3, isBackfill: false };
     }
@@ -208,7 +267,7 @@ class GlucoseRingCache {
       return { minutes: 365, maxCount: 72, isBackfill: true };
     }
 
-    if (this.needsBackfill(state, effNow)) {
+    if (this.needsBackfill(state, effNow) || this.hasInternalGaps(state, effNow)) {
       return { minutes: 365, maxCount: 72, isBackfill: true };
     }
 

@@ -11,10 +11,13 @@ class DexcomShareClient {
     var self = this;
     var url = this._contract.getAuthenticateUrl(region);
     var host = this._contract.getHost(region);
+    var appId = typeof this._contract.getApplicationId === 'function'
+      ? this._contract.getApplicationId(region)
+      : this._contract.applicationId;
     var payload = {
       accountName: username,
       password: password,
-      applicationId: this._contract.applicationId
+      applicationId: appId
     };
     var secrets = { username: username, password: password };
     return this._http.postJson(url, host, payload, {
@@ -35,10 +38,13 @@ class DexcomShareClient {
     var self = this;
     var url = this._contract.getLoginByIdUrl(region);
     var host = this._contract.getHost(region);
+    var appId = typeof this._contract.getApplicationId === 'function'
+      ? this._contract.getApplicationId(region)
+      : this._contract.applicationId;
     var payload = {
       accountId: accountId,
       password: password,
-      applicationId: this._contract.applicationId
+      applicationId: appId
     };
     var secrets = { accountId: accountId, password: password };
     return this._http.postJson(url, host, payload, {
@@ -84,7 +90,7 @@ class DexcomShareClient {
         return Object.assign({ endpoint: 'read' }, readProbe);
       }
       var authUrl = self._contract.getLoginByIdUrl(region);
-      var authPayload = self._contract.getAuthProbePayload();
+      var authPayload = self._contract.getAuthProbePayload(region);
       return self._http.postJson(authUrl, host, authPayload).then(function (authRes) {
         var authProbe = self._contract.validateAuthProbeResponse(authRes.status, authRes.headers, authRes.bodyText);
         return Object.assign({ endpoint: 'auth' }, authProbe);

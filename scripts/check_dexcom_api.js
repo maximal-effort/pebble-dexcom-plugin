@@ -187,7 +187,7 @@ async function runCheck(region) {
     region,
     host,
     contract.getLoginByIdUrl(region),
-    contract.getAuthProbePayload(),
+    contract.getAuthProbePayload(region),
     contract.validateAuthProbeResponse.bind(contract)
   );
   if (authRes.status !== 'ok') {

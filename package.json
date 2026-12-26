@@ -1,6 +1,6 @@
 {
   "name": "pebble-dexcom-plugin",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Pebble plugin that reads real-time blood glucose readings and 6-hour history from Dexcom Share and exposes them via health/glucose.",
   "author": "maximal-effort",
   "license": "MIT",

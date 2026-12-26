@@ -313,7 +313,7 @@ class SyncTelemetryStore {
       state.apiCompatible = true;
       state.apiStatusCode = detailCode || 'compatible';
       if (state.lastErrorKind === 'api_incompatible') {
-        state.lastErrorKind = '';
+        state.lastErrorKind = (opts && opts.hasCachedReadings === false) ? 'network_error' : '';
         state.nextAllowedFetchMs = 0;
         state.failStreak = 0;
       }
@@ -352,7 +352,8 @@ class SyncTelemetryStore {
     opts = opts || {};
     var ts = toNonNegInt(opts.nowMs);
     var prev = this.load(ts);
-    var isEmptyInitial = Boolean(opts.isEmptyInitial);
+    var didFetchReadings = Boolean(opts.didFetchReadings);
+    var isEmptyInitial = didFetchReadings && Boolean(opts.isEmptyInitial);
     var next = defaultState();
     next.initialized = true;
     next.configured = true;
@@ -360,22 +361,22 @@ class SyncTelemetryStore {
     next.accountEpoch = toNonNegInt(opts.accountEpoch);
     next.activeRegion = normalizeRegion(opts.region);
     next.usernameMasked = typeof opts.usernameMasked === 'string' ? opts.usernameMasked : '';
-    next.lastFetchAttemptMs = opts.didFetchReadings ? ts : 0;
+    next.lastFetchAttemptMs = didFetchReadings ? ts : 0;
     next.lastActionRefreshMs = prev.lastActionRefreshMs;
     next.lastConfigRefreshMs = prev.lastConfigRefreshMs;
     next.lastHealthProbeMs = prev.lastHealthProbeMs;
     next.apiCompatible = true;
     next.apiStatusCode = 'compatible';
     next.apiCheckedAtMs = ts;
-    next.lastErrorKind = isEmptyInitial ? 'no_data' : '';
+    next.lastErrorKind = isEmptyInitial ? 'no_data' : (didFetchReadings ? '' : 'network_error');
     next.warmupSinceMs = isEmptyInitial ? ts : 0;
     return this.saveIfChanged(next);
   }
 
-  resetForDisconnect(nextEpoch, nowMs) {
+  resetForDisconnect(nextEpoch, nowMs, opts) {
     var prev = this.load(nowMs);
     var fresh = defaultState();
-    fresh.initialized = true;
+    fresh.initialized = (opts && opts.initialized !== undefined) ? Boolean(opts.initialized) : true;
     fresh.configured = false;
     fresh.authLocked = false;
     fresh.accountEpoch = toNonNegInt(nextEpoch);

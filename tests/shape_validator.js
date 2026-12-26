@@ -149,7 +149,7 @@ function validateSourceEnvelope(envelope, options) {
     }
 
     const inst = envelope.instances[0];
-    assert.equal(inst.instanceId, 'primary', 'instanceId must be "primary"');
+    assert.match(inst.instanceId, /^primary-\d+$/, 'instanceId must match "primary-<epoch>"');
     assert.ok(inst.properties && typeof inst.properties === 'object', 'instance.properties must be an object');
 
     const props = inst.properties;

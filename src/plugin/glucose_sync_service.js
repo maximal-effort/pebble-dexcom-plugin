@@ -49,9 +49,11 @@ class GlucoseSyncService {
       // disconnect/connect can never downgrade accountEpoch and resurrect older credentials.
       if (latestTel.accountEpoch > vaultRecord.accountEpoch) {
         self._cache.clear(latestTel.accountEpoch);
-        var cleanTel = self._telemetry.resetForDisconnect(latestTel.accountEpoch, curMs);
+        self._telemetry.resetForDisconnect(latestTel.accountEpoch, curMs, { initialized: false });
         return self._vault.clearVault(latestTel.accountEpoch).then(function () {
-          return { tel: cleanTel, vaultRecord: null };
+          var doneMs = self._clock.now();
+          var cleanTel = self._telemetry.resetForDisconnect(latestTel.accountEpoch, doneMs, { initialized: true });
+          return { tel: cleanTel, vaultRecord: null, clearedPendingDisconnect: true };
         });
       }
       if (latestTel.initialized && latestTel.accountEpoch >= vaultRecord.accountEpoch) {
@@ -129,12 +131,12 @@ class GlucoseSyncService {
     return 'ok';
   }
 
-  _buildSnapshot(status, tel, cacheState, nowMs, blocked) {
+  _buildSnapshot(status, tel, cacheState, nowMs, blocked, meta) {
     var readings = (status === 'setup' || !cacheState || !Array.isArray(cacheState.readings))
       ? []
       : cacheState.readings;
     var latest = readings.length > 0 ? readings[0] : null;
-    return {
+    var snap = {
       status: status,
       configured: Boolean(tel.configured),
       region: tel.activeRegion || 'us',
@@ -148,12 +150,20 @@ class GlucoseSyncService {
       nextAllowedFetchMs: tel.nextAllowedFetchMs || 0,
       apiCompatible: Boolean(tel.apiCompatible),
       apiStatusCode: tel.apiStatusCode || 'compatible',
+      apiCheckedAtMs: tel.apiCheckedAtMs || 0,
       apiVersion: this._contract ? this._contract.displayVersion : 'v2.0',
       lockoutUntilMs: tel.lockoutUntilMs || 0,
       warmupSinceMs: tel.warmupSinceMs || 0,
       blocked: blocked || null,
       nowMs: nowMs
     };
+    if (meta && meta.clearedPendingDisconnect) {
+      snap.clearedPendingDisconnect = true;
+    }
+    if (meta && meta.permissionTransition) {
+      snap.permissionTransition = true;
+    }
+    return snap;
   }
 
   _fetchWithSession(vaultRecord, plan, deadlineMs, nowSec) {
@@ -310,6 +320,7 @@ class GlucoseSyncService {
     options = options || {};
     var self = this;
     var needsFullHistory = Boolean(options.needsFullHistory);
+    var forceFullHistory = Boolean(options.forceFullHistory);
     var allowNetwork = options.allowNetwork !== false;
     var bypassDedup = Boolean(options.bypassDedup);
     var bypassBackoff = Boolean(options.bypassBackoff);
@@ -321,16 +332,21 @@ class GlucoseSyncService {
     return this._ensureInitialized().then(function (init) {
       var tel = init.tel;
       var vaultRecord = init.vaultRecord;
+      var clearedPendingDisconnect = Boolean(init.clearedPendingDisconnect);
 
       if (!tel.configured) {
-        return self._buildSnapshot('setup', tel, null, nowMs, null);
+        return self._buildSnapshot('setup', tel, null, nowMs, null, {
+          clearedPendingDisconnect: clearedPendingDisconnect
+        });
       }
 
       var expectedEpoch = tel.accountEpoch;
       var cacheState = self._cache.load(expectedEpoch, nowSec);
 
       if (tel.authLocked) {
-        return self._buildSnapshot('auth_error', tel, cacheState, nowMs, null);
+        return self._buildSnapshot('auth_error', tel, cacheState, nowMs, null, {
+          clearedPendingDisconnect: clearedPendingDisconnect
+        });
       }
 
       return self._reach.checkActiveRegion(tel.activeRegion).then(function (reachStatus) {
@@ -342,25 +358,45 @@ class GlucoseSyncService {
         // Reload telemetry after await so concurrent same-epoch updates are not clobbered
         tel = self._telemetry.load(self._clock.now());
         if (!tel.configured) {
-          return self._buildSnapshot('setup', tel, null, self._clock.now(), null);
+          return self._buildSnapshot('setup', tel, null, self._clock.now(), null, {
+            clearedPendingDisconnect: clearedPendingDisconnect
+          });
         }
         if (tel.authLocked) {
-          return self._buildSnapshot('auth_error', tel, cacheState, self._clock.now(), null);
+          return self._buildSnapshot('auth_error', tel, cacheState, self._clock.now(), null, {
+            clearedPendingDisconnect: clearedPendingDisconnect
+          });
         }
 
         if (!reachStatus.allowed) {
-          if (tel.lastErrorKind !== 'permission_denied') {
+          var deniedTransition = tel.lastErrorKind !== 'permission_denied';
+          if (allowNetwork && deniedTransition) {
             tel = self._telemetry.recordPermissionDenied(nowMs, 0);
           }
-          return self._buildSnapshot('permission_denied', tel, cacheState, nowMs, reachStatus.blocked);
+          return self._buildSnapshot('permission_denied', tel, cacheState, nowMs, reachStatus.blocked, {
+            clearedPendingDisconnect: clearedPendingDisconnect,
+            permissionTransition: deniedTransition
+          });
         }
 
+        var grantedTransition = false;
         if (tel.lastErrorKind === 'permission_denied' && reachStatus.state === 'granted') {
-          tel = self._telemetry.clearPermissionDenied(self._clock.now());
+          grantedTransition = true;
+          if (allowNetwork) {
+            tel = self._telemetry.clearPermissionDenied(self._clock.now());
+          } else {
+            tel = Object.assign({}, tel, {
+              lastErrorKind: '',
+              nextAllowedFetchMs: 0
+            });
+          }
         }
 
         if (!allowNetwork) {
-          return self._buildSnapshot(self._statusFromState(tel, cacheState, nowSec), tel, cacheState, nowMs, null);
+          return self._buildSnapshot(self._statusFromState(tel, cacheState, nowSec), tel, cacheState, nowMs, null, {
+            clearedPendingDisconnect: clearedPendingDisconnect,
+            permissionTransition: grantedTransition
+          });
         }
 
         // Active outage / api_err / absent-permissions denied backoff: 0 Keystore IPCs, 0 HTTP calls
@@ -408,7 +444,9 @@ class GlucoseSyncService {
           }
 
           tel = self._telemetry.recordFetchAttempt(nowMs);
-          var plan = self._cache.planFetch(cacheState, nowSec, needsFullHistory);
+          var plan = self._cache.planFetch(cacheState, nowSec, needsFullHistory, {
+            forceFullHistory: forceFullHistory
+          });
           var fetchStartSec = Math.floor(self._clock.now() / 1000);
 
           return self._fetchWithSession(record, plan, deadlineMs, nowSec).then(function (result) {
@@ -777,14 +815,29 @@ class GlucoseSyncService {
     var self = this;
     return this._enqueue(function () {
       return self._ensureInitialized().then(function (init) {
+        if (init.clearedPendingDisconnect) {
+          var alreadyMs = self._clock.now();
+          return {
+            ok: true,
+            code: 'disconnected',
+            snapshot: self._buildSnapshot('setup', init.tel, null, alreadyMs, null, {
+              clearedPendingDisconnect: true
+            }),
+            blocked: null
+          };
+        }
+
         var nextEpoch = (init.tel.accountEpoch || 0) + 1;
 
-        // Kill-safe disconnect: synchronously wipe localStorage cache & telemetry BEFORE await clearVault
+        // Kill-safe disconnect: synchronously wipe localStorage cache & persist uninitialized
+        // telemetry with bumped epoch BEFORE await clearVault, flipping initialized: true
+        // only after clearVault resolves so crashes or Keystore errors retry clearVault.
         self._cache.clear(nextEpoch);
-        var cleanTel = self._telemetry.resetForDisconnect(nextEpoch, self._clock.now());
+        self._telemetry.resetForDisconnect(nextEpoch, self._clock.now(), { initialized: false });
 
         return self._vault.clearVault(nextEpoch).then(function () {
           var nowMs = self._clock.now();
+          var cleanTel = self._telemetry.resetForDisconnect(nextEpoch, nowMs, { initialized: true });
           return {
             ok: true,
             code: 'disconnected',
@@ -865,6 +918,7 @@ class GlucoseSyncService {
 
         return self._getSnapshotUnlocked({
           needsFullHistory: true,
+          forceFullHistory: fromConfig,
           allowNetwork: true,
           bypassDedup: true,
           bypassBackoff: fromConfig,
@@ -939,7 +993,13 @@ class GlucoseSyncService {
               var changedOk = false;
               var afterOkTel = null;
               if (affectsActiveAccount) {
-                afterOkTel = self._telemetry.recordDrift(true, 'compatible', doneMs, { fromFaultProbe: true });
+                var probeSec = Math.floor(doneMs / 1000);
+                var probeCache = self._cache.load(tel.accountEpoch, probeSec);
+                var hasCachedInWindow = self._cache.hasReadingsInSixHourWindow(probeCache, probeSec);
+                afterOkTel = self._telemetry.recordDrift(true, 'compatible', doneMs, {
+                  fromFaultProbe: true,
+                  hasCachedReadings: hasCachedInWindow
+                });
                 changedOk =
                   afterOkTel.apiCompatible !== beforeCompatible ||
                   afterOkTel.apiStatusCode !== beforeStatusCode ||
